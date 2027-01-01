@@ -1,9 +1,10 @@
 # Mr Bao games
 
-Six 3D browser games. Phone or computer.
+Seven 3D browser games. Phone or computer.
 
 **Play all: https://mrbaocomput-cyber.github.io/Mr-bao-bao-bao-bao/**
 
+- [Closing Time Online](https://mrbaocomput-cyber.github.io/Mr-bao-bao-bao-bao/closing-time-online/): 1 to 6 friends with a room code. Hide from the Cashier.
 - [Rookie 27](https://mrbaocomput-cyber.github.io/Mr-bao-bao-bao-bao/rookie-27/): Rookie to champion. Stadium car racing with story, rivals and seasons.
 - [Dig 6371](https://mrbaocomput-cyber.github.io/Mr-bao-bao-bao-bao/dig-6371/): Dig 6,371 km to the center of the Earth.
 - [Eternal Happiness](https://mrbaocomput-cyber.github.io/Mr-bao-bao-bao-bao/eternal-happiness/): Dreamcore sleepover horror. Part one.
@@ -12,3 +13,5 @@ Six 3D browser games. Phone or computer.
 - [Never Again](https://mrbaocomput-cyber.github.io/Mr-bao-bao-bao-bao/never-again/): A bully picked the wrong kid.
 
 Needs internet: the games load three.js from a CDN.
+
+Closing Time Online uses [PeerJS](https://peerjs.com) (MIT) to connect players.
