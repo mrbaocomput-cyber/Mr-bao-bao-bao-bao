@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Night Siren</title>
+<style>
+  body{margin:0;background:#111;color:#eee;font:15px system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none}
+  canvas{display:block}
+  #hud{position:fixed;top:0;left:0;right:0;padding:8px;text-align:center;background:#000a}
+  #msg{font-weight:bold}
+  #buttons{position:fixed;bottom:12px;right:12px;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;max-width:60vw}
+  button,input{font:inherit;padding:12px 14px;border-radius:10px;border:0}
+  button{background:#f5b942;color:#111;font-weight:bold}
+  #pad{position:fixed;bottom:12px;left:12px;width:130px;height:130px;border-radius:50%;background:#fff2}
+  #join{position:fixed;inset:0;background:#0d0b18;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;text-align:center;padding:16px}
+  [hidden]{display:none!important}
+</style>
+<canvas></canvas>
+<div id="hud" hidden><div id="msg" aria-live="polite"></div><div id="stats"></div></div>
+<div id="pad" hidden aria-label="Move stick"></div>
+<div id="buttons" hidden>
+  <button data-t="use">Use (E)</button>
+  <button data-t="shoot">Flare (F)</button>
+  <button data-t="trap">Trap (T)</button>
+  <button data-t="buy" data-item="trap">Buy trap</button>
+  <button data-t="buy" data-item="flare">Buy flare gun</button>
+  <button data-t="buy" data-item="heal">Buy heal</button>
+</div>
+<form id="join">
+  <h1>Night Siren</h1>
+  <p>Pick berries by day, sell them, gear up.<br>When the siren sounds: hide, trap or fight.<br>Friends who type the same room code play together.</p>
+  <input name="nick" placeholder="Your name" maxlength="12" aria-label="Your name" required>
+  <input name="room" placeholder="Room code" maxlength="12" aria-label="Room code">
+  <button>Play</button>
+  <p id="error" role="alert"></p>
+</form>
+<script>
+const $ = s => document.querySelector(s);
+const canvas = $('canvas'), c = canvas.getContext('2d');
+const COLORS = { lurker: '#7a3fb0', hound: '#c0392b', ghost: '#bfe9ff' };
+let ws, me, map, prices, state;
+$('[name=room]').value = new URLSearchParams(location.search).get('room') || '';
+
+$('#join').onsubmit = e => {
+  e.preventDefault();
+  if (ws && ws.readyState < 2) return;
+  const f = e.target;
+  ws = new WebSocket(location.origin.replace(/^http/, 'ws'));
+  ws.onopen = () => send({ t: 'join', name: f.nick.value, room: f.room.value.trim() });
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.t === 'hello') {
+      ({ id: me, map, prices } = m);
+      for (const id of ['#hud', '#pad', '#buttons']) $(id).hidden = false;
+      $('#join').hidden = true;
+      for (const b of document.querySelectorAll('[data-item]')) b.textContent += ` $${prices[b.dataset.item]}`;
+    } else { state = m; draw(); }
+  };
+  ws.onclose = ev => {
+    $('#join').hidden = false;
+    $('#error').textContent = (ev.reason || 'Disconnected') + '. Reload to try again.';
+  };
+};
+const send = m => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
+
+const keys = new Set();
+const AXES = { arrowleft: [-1,0], a: [-1,0], arrowright: [1,0], d: [1,0], arrowup: [0,-1], w: [0,-1], arrowdown: [0,1], s: [0,1] };
+function steer() {
+  let dx = 0, dy = 0;
+  for (const k of keys) { dx += AXES[k][0]; dy += AXES[k][1]; }
+  send({ t: 'move', dx, dy });
+}
+addEventListener('keydown', e => {
+  if (!map || e.repeat) return;
+  const k = e.key.toLowerCase();
+  if (AXES[k]) { keys.add(k); steer(); e.preventDefault(); }
+  const act = { e: 'use', f: 'shoot', t: 'trap' }[k];
+  if (act) send({ t: act });
+});
+addEventListener('keyup', e => { if (keys.delete(e.key.toLowerCase())) steer(); });
+addEventListener('blur', () => { keys.clear(); steer(); });
+for (const b of document.querySelectorAll('#buttons button'))
+  b.onclick = () => { send({ t: b.dataset.t, item: b.dataset.item }); b.blur(); };
+
+const pad = $('#pad');
+const drag = e => {
+  const r = pad.getBoundingClientRect();
+  send({ t: 'move', dx: (e.clientX - r.x - r.width / 2) / 40, dy: (e.clientY - r.y - r.height / 2) / 40 });
+};
+pad.onpointerdown = e => { pad.setPointerCapture(e.pointerId); drag(e); };
+pad.onpointermove = e => { if (pad.hasPointerCapture(e.pointerId)) drag(e); };
+pad.onpointerup = pad.onpointercancel = () => send({ t: 'move', dx: 0, dy: 0 });
+
+const circle = (x, y, r, color) => { c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
+const label = (text, x, y, color = '#fff') => { c.fillStyle = color; c.fillText(text, x, y); };
+
+function draw() {
+  const you = state.players.find(p => p.id === me);
+  if (!map || !you) return;
+  if (canvas.width !== innerWidth || canvas.height !== innerHeight) [canvas.width, canvas.height] = [innerWidth, innerHeight];
+  const night = state.phase !== 'day';
+  c.fillStyle = '#000'; c.fillRect(0, 0, canvas.width, canvas.height);
+  c.save();
+  c.translate(canvas.width / 2 - you.x, canvas.height / 2 - you.y);
+  c.fillStyle = night ? '#16233a' : '#4f8a45'; c.fillRect(0, 0, map.W, map.H);
+  c.fillStyle = night ? '#3a2f28' : '#a9825a'; c.fillRect(600, 440, 400, 320);
+  c.fillStyle = night ? '#8a8fa8' : '#3b302b'; for (const w of map.walls) c.fillRect(...w);
+  c.textAlign = 'center'; c.font = 'bold 13px system-ui';
+  for (const [x, y] of map.wardrobes) { c.fillStyle = '#5b3a1e'; c.fillRect(x - 22, y - 28, 44, 56); label('HIDE', x, y + 4); }
+  map.bushes.forEach(([x, y], i) => { circle(x, y, 26, '#1f5c2e'); if (state.bushes[i]) for (const d of [-10, 0, 10]) circle(x + d, y - Math.abs(d) / 2, 5, '#ff5d8f'); });
+  circle(...map.stall, 30, '#d9a441'); label('SELL', map.stall[0], map.stall[1] + 4, '#111');
+  circle(...map.bench, 24, '#8899aa'); label('SHOP', map.bench[0], map.bench[1] + 4, '#111');
+  for (const t of state.traps) { circle(t.x, t.y, 10, '#999'); circle(t.x, t.y, 4, '#222'); }
+  for (const p of state.players) {
+    if (p.hidden) { if (p.id === me) label('(hiding)', p.x, p.y - 36); continue; }
+    circle(p.x, p.y, 14, p.hp <= 0 ? '#555' : p.id === me ? '#ffd23f' : '#4cc9f0');
+    label(p.hp > 0 ? p.name : `${p.name} (down)`, p.x, p.y - 20);
+  }
+  for (const m of state.monsters) {
+    circle(m.x, m.y, 20, COLORS[state.kind]);
+    for (const d of [-7, 7]) circle(m.x + d, m.y - 5, 4, '#ff0');
+  }
+  c.restore();
+  if (night) {
+    const g = c.createRadialGradient(canvas.width / 2, canvas.height / 2, 120, canvas.width / 2, canvas.height / 2, 420);
+    g.addColorStop(0, '#0000'); g.addColorStop(1, '#000d');
+    c.fillStyle = g; c.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  $('#msg').textContent = state.msg;
+  $('#stats').textContent = `${state.phase === 'night' ? 'Night ' + state.night : state.phase} ${state.time}s | ` +
+    `HP ${'♥'.repeat(Math.max(0, you.hp))} | $${you.coins} | berries ${you.bag}/10 | traps ${you.traps}${you.flare ? ' | flare gun' : ''}`;
+}
+</script>
+</html>
