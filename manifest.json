@@ -1,0 +1,21 @@
+{
+ "name": "Mr Bao games",
+ "short_name": "Mr Bao",
+ "start_url": "/Mr-bao-bao-bao-bao/",
+ "scope": "/Mr-bao-bao-bao-bao/",
+ "display": "standalone",
+ "background_color": "#14161b",
+ "theme_color": "#14161b",
+ "icons": [
+  {
+   "src": "/Mr-bao-bao-bao-bao/icon-180.png",
+   "sizes": "180x180",
+   "type": "image/png"
+  },
+  {
+   "src": "/Mr-bao-bao-bao-bao/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}
