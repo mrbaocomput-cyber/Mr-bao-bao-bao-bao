@@ -4,7 +4,7 @@ Eight 3D browser games. Phone or computer.
 
 **Play all: https://mrbaocomput-cyber.github.io/Mr-bao-bao-bao-bao/**
 
-- [Full Send](https://mrbaocomput-cyber.github.io/Mr-bao-bao-bao-bao/full-send/): Online racing with a room code. 0 to 7 bots, 1v1 mode, 6 stadiums, power-ups.
+- [Full Send](https://mrbaocomput-cyber.github.io/Mr-bao-bao-bao-bao/full-send/): Online racing with a room code. 0 to 7 bots, 1v1 mode, stock cars on ovals, 12 stadiums, power-ups.
 - [Closing Time Online](https://mrbaocomput-cyber.github.io/Mr-bao-bao-bao-bao/closing-time-online/): 1 to 6 friends with a room code. Hide from the Cashier.
 - [Rookie 27](https://mrbaocomput-cyber.github.io/Mr-bao-bao-bao-bao/rookie-27/): Rookie to champion. Stadium car racing with story, rivals and seasons.
 - [Dig 6371](https://mrbaocomput-cyber.github.io/Mr-bao-bao-bao-bao/dig-6371/): Dig 6,371 km to the center of the Earth.
