@@ -1,0 +1,22 @@
+{
+ "name": "Full Send",
+ "short_name": "Full Send",
+ "start_url": "/Mr-bao-bao-bao-bao/full-send/",
+ "scope": "/Mr-bao-bao-bao-bao/full-send/",
+ "display": "standalone",
+ "background_color": "#14161b",
+ "theme_color": "#14161b",
+ "icons": [
+  {
+   "src": "/Mr-bao-bao-bao-bao/icon-180.png",
+   "sizes": "180x180",
+   "type": "image/png"
+  },
+  {
+   "src": "/Mr-bao-bao-bao-bao/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ],
+ "id": "/Mr-bao-bao-bao-bao/full-send/"
+}
