@@ -18,3 +18,9 @@ Share the site address and a room code with friends.
 
 Move: WASD / arrows / on-screen stick. E: pick, sell, hide. F: flare gun. T: place trap.
 The shop buttons work next to SHOP inside the house.
+
+## Mukbang Live 3D
+
+`mukbang/index.html` is a one-player 3D eating game. It needs no server.
+To host it: repository Settings > Pages > Deploy from a branch, pick this branch and `/ (root)`.
+It then opens at https://mrbaocomput-cyber.github.io/Mr-bao-bao-bao-bao/mukbang/

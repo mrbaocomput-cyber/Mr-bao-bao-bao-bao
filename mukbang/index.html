@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mukbang Live 3D</title>
+<meta name="claude:search" content="A 3D mukbang eating game. Spin a round table of ten popular foods plus a lunch snack kit, feed a cartoon streamer, and tap in time to chew and win fans before the two-minute show ends.">
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#241a3a;color:#fff;font-family:ui-rounded,"SF Pro Rounded","Nunito",system-ui,sans-serif;-webkit-user-select:none;user-select:none;touch-action:none}
+canvas{position:fixed;inset:0;display:block}
+.hud{position:fixed;pointer-events:none}
+#top{top:calc(10px + env(safe-area-inset-top));left:12px;right:12px;display:flex;gap:8px;align-items:center;font-weight:800;font-size:15px}
+#top>*{background:#170f28cc;padding:7px 11px;border-radius:10px;font-variant-numeric:tabular-nums}
+#top .live{background:#e5263f}
+#mute{margin-left:auto;pointer-events:auto;border:0;color:#fff;font:inherit;min-width:44px;min-height:36px}
+#ask{top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:#ffd34d;color:#2b1b00;font-weight:800;padding:8px 14px;border-radius:12px;white-space:nowrap;font-size:16px}
+#chat{left:12px;top:calc(108px + env(safe-area-inset-top));width:min(220px,33vw);display:flex;flex-direction:column;gap:4px;font-size:13px;line-height:1.25}
+#chat div{background:#170f28b8;padding:5px 9px;border-radius:9px;width:fit-content;max-width:100%}
+#chat b{color:#8fe3ff;margin-right:5px}
+#pop{left:50%;top:36%;transform:translate(-50%,-50%);font-size:34px;font-weight:900;text-shadow:0 3px 0 #170f28,0 0 12px #170f28;opacity:0;white-space:nowrap}
+#pop.go{animation:pop .7s ease-out}
+@keyframes pop{0%{opacity:0;scale:.5}25%{opacity:1;scale:1.15}70%{opacity:1;scale:1}100%{opacity:0;translate:0 -30px}}
+#bottom{left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:9px}
+#name{font-weight:800;font-size:18px;text-shadow:0 2px 6px #000}
+#bar{position:relative;width:min(340px,100%);height:22px;border-radius:11px;background:#170f28dd;overflow:hidden;visibility:hidden}
+#bar i{position:absolute;top:0;bottom:0}
+#bar .ok{left:25%;right:25%;background:#e9a92c}
+#bar .hit{left:40%;right:40%;background:#38d27a}
+#mark{width:6px;margin-left:-3px;background:#fff;border-radius:3px}
+#row{display:flex;gap:10px;width:min(340px,100%)}
+#row button{pointer-events:auto;border:0;border-radius:18px;height:66px;font:inherit;font-weight:900;color:#fff;background:#4a3a78;font-size:24px;width:66px;touch-action:none}
+#row #act{flex:1;background:#ff5470;font-size:25px}
+#row button:active{filter:brightness(1.2)}
+button:focus-visible{outline:3px solid #ffd34d;outline-offset:2px}
+#over{position:fixed;inset:0;background:#170f28c9;display:flex;align-items:center;justify-content:center;padding:20px}
+#over[hidden]{display:none}
+#card{max-width:350px;text-align:center}
+#card h1{font-size:40px;line-height:1.05;font-weight:900;margin-bottom:12px}
+#card p{font-size:16px;line-height:1.45;margin-bottom:18px;white-space:pre-line}
+#go{border:0;border-radius:18px;padding:17px 36px;font:inherit;font-weight:900;font-size:22px;background:#ff5470;color:#fff}
+@media (min-aspect-ratio:1/1){#ask{left:12px;transform:none}}
+@media (max-height:520px){#chat{top:60px}#row button{height:52px}#ask{top:10px}}
+@media (prefers-reduced-motion:reduce){#pop.go{animation-timing-function:steps(1)}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js"}}</script>
+</head>
+<body>
+<div id="top" class="hud"><span class="live">LIVE</span><span id="views">0 fans</span><span id="time">2:00</span><button id="mute" aria-label="Sound on or off">🔊</button></div>
+<div id="ask" class="hud" hidden></div>
+<div id="chat" class="hud"></div>
+<div id="pop" class="hud" aria-live="polite"></div>
+<div id="bottom" class="hud">
+  <div id="name"></div>
+  <div id="bar"><i class="ok"></i><i class="hit"></i><i id="mark"></i></div>
+  <div id="row"><button id="left" aria-label="Spin left">◀</button><button id="act">EAT</button><button id="right" aria-label="Spin right">▶</button></div>
+</div>
+<div id="over"><div id="card"><h1 id="title">Mukbang Live</h1><p id="text">Spin the table. Tap EAT.
+Tap CHEW when the white line is on green.
+Eat what chat asks for and get double fans!</p><button id="go">Loading…</button></div></div>
+
+<script type="module">
+import * as T from 'three';
+const $ = id => document.getElementById(id);
+
+// ---------- rules ----------
+const SHOW = 120, CHEWS = 3;
+const judge = p => { const d = Math.abs(p - .5); return d <= .1 ? 2 : d <= .25 ? 1 : 0; };
+const bitePoints = (hits, asked, combo) => Math.round((20 + hits * 15) * (1 + Math.min(combo, 20) * .1) * (asked ? 2 : 1));
+console.assert(judge(.5) === 2 && judge(.3) === 1 && judge(.05) === 0, 'judge');
+console.assert(bitePoints(6, false, 0) === 110 && bitePoints(6, true, 0) === 220 && bitePoints(0, false, 99) === 60, 'points');
+
+// ---------- scene ----------
+const renderer = new T.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+document.body.prepend(renderer.domElement);
+const scene = new T.Scene();
+scene.background = new T.Color('#3a2a5c');
+const cam = new T.PerspectiveCamera(50, 1, .1, 80);
+function resize() {
+  const a = innerWidth / innerHeight, tall = a < 1;
+  cam.aspect = a;
+  cam.fov = tall ? 58 : 46;
+  tall ? cam.position.set(0, 7.6, 9.6) : cam.position.set(0, 6.2, 9.4);
+  cam.lookAt(0, tall ? .7 : .1, -1.2);
+  cam.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+}
+addEventListener('resize', resize); resize();
+
+scene.add(new T.HemisphereLight('#fff2e0', '#6a4a8c', 1.7));
+const sun = new T.DirectionalLight('#fff4e2', 2.4);
+sun.position.set(4, 9, 6); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 }); sun.shadow.bias = -.002; sun.shadow.normalBias = .03;
+scene.add(sun);
+const pink = new T.PointLight('#ff4f9a', 40, 14); pink.position.set(-5, 4, -5); scene.add(pink);
+const blue = new T.PointLight('#41b7ff', 40, 14); blue.position.set(5, 4, -5); scene.add(blue);
+
+const mats = {};
+const mat = (c, r = .6) => mats[c + r] ??= new T.MeshStandardMaterial({ color: c, roughness: r });
+const glow = c => mats['g' + c] ??= new T.MeshBasicMaterial({ color: c });
+const group = (...kids) => { const g = new T.Group(); if (kids.length) g.add(...kids); return g; };
+function mesh(geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+  const m = new T.Mesh(geo, typeof color === 'string' ? mat(color) : color);
+  m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = m.receiveShadow = true;
+  return m;
+}
+const at = (o, x, y, z, ry = 0) => { o.position.set(x, y, z); o.rotation.y = ry; return o; };
+const cyl = (r, h, r2 = r, s = 24) => new T.CylinderGeometry(r, r2, h, s);
+const ball = (r, s = 20) => new T.SphereGeometry(r, s, s * .7 | 0);
+const dome = r => new T.SphereGeometry(r, 24, 10, 0, 7, 0, Math.PI / 2);
+const box = (x, y, z) => new T.BoxGeometry(x, y, z);
+const pill = (r, l) => new T.CapsuleGeometry(r, l, 6, 14);
+const ring = (r, t, arc = Math.PI * 2) => new T.TorusGeometry(r, t, 12, 28, arc);
+const times = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+const spread = (n, r, f) => times(n, i => { const a = i / n * Math.PI * 2; return at(f(i), Math.sin(a) * r, 0, Math.cos(a) * r, a); });
+
+// room
+scene.add(mesh(new T.PlaneGeometry(40, 40), '#4b3673', 0, -3, 0, -Math.PI / 2));
+scene.add(mesh(new T.PlaneGeometry(40, 20), '#553d86', 0, 4, -8));
+scene.add(mesh(box(5.6, .18, .7), '#8a5a3c', 0, 5.6, -7.6));
+times(6, i => scene.add(mesh(i % 2 ? ball(.32) : box(.5, .7, .4), ['#ffb13d', '#5ed6a5', '#ff6b8f', '#62b8ff', '#f4e36b', '#c48bff'][i], -2.2 + i * .88, 6.03, -7.5)));
+for (const [x, c] of [[-4.2, '#ff5fa8'], [4.2, '#58c6ff']]) scene.add(mesh(box(.12, 7, .12), glow(c), x, 3, -7.7));
+
+// table
+const table = group(mesh(cyl(4.1, .3, 4.1, 64), '#b97a4a', 0, -.35, 0), mesh(cyl(.6, 2.6), '#7d4e30', 0, -1.8, 0));
+const spinner = group(mesh(cyl(3.6, .16, 3.6, 64), '#f3dcc0', 0, -.12, 0));
+scene.add(table, spinner);
+
+// ---------- food: each one is [name, plate, pieces] ----------
+const plate = (c = '#ffffff') => group(mesh(cyl(.68, .07, .48, 36), c, 0, .03, 0));
+const bowl = (c, soup) => group(mesh(cyl(.68, .42, .42, 36), c, 0, .21, 0), mesh(cyl(.61, .02), mat(soup, .25), 0, .425, 0));
+const wedge = (r, h, a) => new T.CylinderGeometry(r, r, h, 10, 1, false, -a / 2, a);
+
+const burger = () => group(
+  mesh(cyl(.24, .08, .22), '#d98b3a', 0, .04, 0), mesh(cyl(.25, .07), '#5b2f1b', 0, .115, 0),
+  mesh(box(.4, .02, .4), '#ffc42e', 0, .16, 0, 0, .7), mesh(cyl(.27, .03, .25, 9), '#62b83c', 0, .185, 0),
+  mesh(cyl(.22, .03), '#e2402f', 0, .215, 0), mesh(dome(.25), '#e0933e', 0, .23, 0),
+  ...times(6, i => mesh(ball(.018, 6), '#fff1cf', Math.sin(i * 2.4) * .04 * (i % 3 + 1), .475 - .015 * (i % 3 + 1) ** 1.4, Math.cos(i * 2.4) * .04 * (i % 3 + 1))));
+const slice = i => {
+  const a = Math.PI / 3 * .94;
+  return group(mesh(wedge(.62, .05, a), '#e8a850', 0, .09, 0), mesh(wedge(.54, .05, a), '#ffd35c', 0, .105, 0),
+    mesh(new T.TorusGeometry(.59, .055, 8, 8, a), '#d08a3a', 0, .11, 0, -Math.PI / 2, 0, -Math.PI / 2 - a / 2),
+    mesh(cyl(.075, .02), '#cc3a26', .07, .14, .4), mesh(cyl(.07, .02), '#cc3a26', -.08, .14, .29), mesh(box(.07, .02, .03), '#3f9c3a', .02, .14, .22 + i % 2 * .1, 0, i));
+};
+const drum = () => group(mesh(ball(.2), '#c9742a', 0, .2, .02), mesh(new T.DodecahedronGeometry(.19, 1), '#d98834', .02, .24, 0),
+  mesh(cyl(.05, .3, .1), '#c9742a', 0, .2, .22, Math.PI / 2), mesh(cyl(.035, .2), '#fff3dd', 0, .2, .42, Math.PI / 2), mesh(ball(.05), '#fff3dd', .03, .2, .52), mesh(ball(.05), '#fff3dd', -.03, .2, .52));
+const noodles = i => group(...times(4, k => mesh(new T.TorusKnotGeometry(.14 + k * .012, .018, 50, 6, 2 + k % 2, 3 + k), '#ffdf85', 0, .46 + k * .025, 0, Math.PI / 2, 0, i + k)));
+const egg = () => group(mesh(ball(.15), '#fff8ea', 0, .46, 0), mesh(ball(.085), '#ff9d1f', 0, .55, 0));
+const sushi = i => i % 2
+  ? group(mesh(cyl(.17, .2), '#1d2b22', 0, .17, 0), mesh(cyl(.145, .21), '#fffdf5', 0, .17, 0), mesh(cyl(.06, .22), ['#ff7a45', '#62b83c', '#ff5b6b'][i >> 1], 0, .17, 0))
+  : group(mesh(pill(.11, .2), '#fffdf5', 0, .17, 0, Math.PI / 2), mesh(box(.23, .07, .44), ['#ff8a5c', '#e8485a', '#ffb07a'][i >> 1], 0, .29, 0), ...times(3, k => mesh(box(.235, .072, .02), '#ffd9c4', 0, .291, -.13 + k * .13, 0, .3)));
+const taco = () => group(
+  mesh(new T.CylinderGeometry(.3, .3, .03, 24, 1, false, -Math.PI / 2, Math.PI), '#f0b440', 0, .1, .09, -Math.PI / 2 - .2),
+  mesh(new T.CylinderGeometry(.3, .3, .03, 24, 1, false, -Math.PI / 2, Math.PI), '#f0b440', 0, .1, -.09, -Math.PI / 2 + .2),
+  ...times(9, i => mesh(ball(.065, 8), ['#6b3a1f', '#5fbf3f', '#e2402f', '#ffd34d'][i % 4], -.22 + i * .055, .1 + Math.sin((i + 1) / 10 * Math.PI) * .28, 0)));
+const hotdog = () => group(mesh(pill(.1, .5), '#dd9a4b', -.075, .17, 0, Math.PI / 2), mesh(pill(.1, .5), '#dd9a4b', .075, .17, 0, Math.PI / 2), mesh(pill(.075, .6), mat('#b8412a', .3), 0, .26, 0, Math.PI / 2),
+  ...times(9, i => mesh(ball(.028, 8), '#ffd02e', i % 2 ? .03 : -.03, .34, -.26 + i * .065)));
+const fries = i => group(...times(4, k => mesh(box(.065, .62, .065), '#ffcb47', (i - 2) * .13 + (k % 2) * .06, .5 + Math.sin(i * 7 + k * 3) * .07, -.09 + k * .06, (k - 1.5) * .08, 0, (2 - i) * .09)));
+const donut = i => group(mesh(ring(.17, .1), '#d99a52', 0, .17, 0, Math.PI / 2), mesh(ring(.17, .092), mat(['#ff7fb5', '#6a3a22', '#fff3e6', '#8fd8ff'][i], .3), 0, .2, 0, Math.PI / 2),
+  ...times(10, k => mesh(pill(.011, .03), ['#ffe14d', '#57d98a', '#ff4f6d', '#5aa8ff'][k % 4], Math.sin(k * .63) * (.14 + k % 2 * .07), .29, Math.cos(k * .63) * (.14 + k % 2 * .07), Math.PI / 2, 0, k)));
+const ricecake = i => group(mesh(pill(.085, .26), mat('#f4512c', .2), 0, .45 + i % 2 * .05, 0, Math.PI / 2, 0, i * 1.1), mesh(box(.02, .02, .07), '#62b83c', .02, .56 + i % 2 * .05, 0, 0, i));
+// lunch kit: cracker, ham and cheese sit apart, then stack when eaten
+const stack = i => group(mesh(cyl(.15, .04), '#e2b265', -.4, .09 + i * .045, .18), mesh(cyl(.14, .03), '#f39a9a', .02, .085 + i * .035, .18), mesh(box(.23, .03, .23), '#ffb52e', .42, .085 + i * .035, .18));
+const tray = () => group(mesh(box(1.34, .05, .98), '#7a5cff', 0, .03, 0), ...[-.49, .49].map(z => mesh(box(1.34, .2, .05), '#7a5cff', 0, .1, z)), ...[-.66, -.2, .22, .66].map(x => mesh(box(.05, .2, .98), '#7a5cff', x, .1, 0)),
+  mesh(box(.3, .16, .22), '#37c98b', -.43, .13, -.25), mesh(box(.3, .06, .2), '#6a3a22', .01, .09, -.25), mesh(box(.3, .06, .2), '#6a3a22', .44, .09, -.25));
+
+const MENU = [
+  ['Burgers', '🍔', plate('#ff8f70'), spread(4, .33, burger)],
+  ['Pizza', '🍕', plate('#c98d55'), times(6, i => at(slice(i), 0, 0, 0, i * Math.PI / 3))],
+  ['Fried Chicken', '🍗', plate('#ffe06b'), [...spread(4, .24, drum), at(drum(), 0, .26, -.1, .6)]],
+  ['Ramen', '🍜', bowl('#d8342c', '#c9822f'), [...spread(4, .27, noodles), at(egg(), 0, .03, .05)]],
+  ['Sushi', '🍣', group(mesh(box(1.25, .07, .85), '#2b2230', 0, .03, 0)), times(6, i => at(sushi(i), -.4 + i % 3 * .4, 0, i < 3 ? -.21 : .21))],
+  ['Tacos', '🌮', plate('#58c6b5'), times(3, i => at(taco(), 0, .02, -.34 + i * .34))],
+  ['Hot Dogs', '🌭', plate('#8fc7ff'), times(3, i => at(hotdog(), -.38 + i * .38, 0, 0))],
+  ['Fries', '🍟', group(mesh(box(.78, .5, .42), '#e5263f', 0, .25, 0), mesh(box(.5, .12, .43), '#ffd34d', 0, .28, 0)), times(5, fries)],
+  ['Donuts', '🍩', plate('#ffd1e6'), spread(4, .32, donut)],
+  ['Tteokbokki', '🌶️', bowl('#2c2c34', '#d8321a'), [...spread(5, .33, ricecake), at(ricecake(1), 0, .04, 0)]],
+  ['Lunch Snack Kit', '🧀', tray(), times(5, stack)],
+];
+const N = MENU.length, STEP = Math.PI * 2 / N;
+const foods = MENU.map(([name, icon, dish, pieces], i) => {
+  for (const p of pieces) { dish.add(p); p.userData.home = [p, ...p.children].map(o => [o, o.position.clone(), o.quaternion.clone()]); }
+  at(dish, Math.sin(i * STEP) * 2.75, 0, Math.cos(i * STEP) * 2.75);
+  spinner.add(dish);
+  return { name, icon, dish, pieces, left: [] };
+});
+
+// ---------- the streamer ----------
+const SKIN = '#ffcfa6', HOOD = '#35c9a5', HAIR = '#4a2b6b';
+const mouth = mesh(ball(.2), '#7a1f33', 0, -.36, .86); mouth.scale.set(1, .25, .4); mouth.castShadow = false;
+const smile = mesh(ring(.2, .035, Math.PI), '#7a1f33', 0, -.28, .93, -.25, 0, Math.PI); smile.castShadow = false;
+const eyes = [-.36, .36].map(x => group(mesh(ball(.13), '#2a1a35', 0, 0, 0), mesh(ball(.045), glow('#fff'), .04, .05, .11)));
+eyes.forEach((e, i) => { e.position.set(i ? .36 : -.36, .08, .88); e.children[0].scale.z = .5; });
+const cheeks = [-.56, .56].map(x => mesh(ball(.27), '#ffb394', x, -.27, .6));
+const head = group(mesh(ball(1, 32), SKIN), mouth, smile, ...eyes, ...cheeks,
+  mesh(new T.SphereGeometry(1.07, 32, 16, 0, 7, 0, 1.25), HAIR, 0, .03, -.06, -.42), mesh(ball(.4), HAIR, -.72, .92, -.2), mesh(ball(.4), HAIR, .72, .92, -.2),
+  mesh(ring(1.1, .07, Math.PI), '#f4f4ff', 0, 0, -.05), mesh(cyl(.3, .22), '#ff5470', -1.06, -.02, -.05, 0, 0, Math.PI / 2), mesh(cyl(.3, .22), '#ff5470', 1.06, -.02, -.05, 0, 0, Math.PI / 2));
+const HEADY = 2.7; head.position.y = HEADY;
+const hands = [-1, 1].map(s => mesh(ball(.27), SKIN, s * 1.3, .25, 1.1));
+const arms = [-1, 1].map(() => mesh(cyl(.2, 1, .26), HOOD));
+const body = mesh(pill(.95, 1.1), HOOD, 0, .55, 0);
+const star = group(body, head, ...hands, ...arms, mesh(ring(.55, .16), '#2aa98a', 0, 1.72, .05, Math.PI / 2));
+star.position.set(0, 0, -5); scene.add(star);
+const MOUTH = new T.Vector3(0, HEADY - .36, -5 + 1.05);
+
+// ---------- sound ----------
+let ac, loud = true;
+function noise(dur, freq, vol) {
+  if (!ac || !loud) return;
+  const b = ac.createBuffer(1, ac.sampleRate * dur, ac.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2 * (Math.random() < .3 ? 1 : .25);
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = b; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = .8; g.gain.value = vol;
+  s.connect(f).connect(g).connect(ac.destination); s.start();
+}
+function tone(f1, f2, dur, vol = .15, wait = 0) {
+  if (!ac || !loud) return;
+  const t = ac.currentTime + wait, o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+}
+
+// ---------- game ----------
+const FANS = ['noodle_nina', 'big_bo', 'crunchy.kai', 'mochi77', 'sir_snack', 'tofu_tam', 'lil_dumpling', 'popcornpete'];
+const YUM = ['that crunch!!', 'so yummy 😋', 'I am hungry now', 'ASMR goals', 'wowww', '❤️❤️❤️', 'best stream ever', 'cheeks full lol'];
+const pick = a => a[Math.random() * a.length | 0];
+let on = false, phase = 'idle', time, fans, shown, combo, top, perfects, want, wantT, chatT, turn = 0, rot = 0, bite, best = 0;
+try { best = +localStorage.mukbangBest || 0; } catch {}
+
+const front = () => ((Math.round(-turn / STEP) % N) + N) % N;
+function say(text, who = pick(FANS)) {
+  const d = document.createElement('div'), b = document.createElement('b');
+  b.textContent = who; d.append(b, text); $('chat').append(d);
+  while ($('chat').children.length > 4) $('chat').firstChild.remove();
+}
+function pop(text, color = '#fff') { const p = $('pop'); p.textContent = text; p.style.color = color; p.classList.remove('go'); void p.offsetWidth; p.classList.add('go'); }
+function label() {
+  const f = foods[front()], chew = phase === 'chew';
+  $('name').textContent = `${f.icon} ${f.name} · ${f.left.length ? f.left.length + ' left' : 'all gone!'}`;
+  $('act').textContent = chew ? 'CHEW' : phase === 'fly' ? '…' : 'EAT';
+  $('act').style.background = chew ? '#22a860' : '';
+  $('bar').style.visibility = chew ? 'visible' : 'hidden';
+}
+function ask() {
+  const ok = foods.filter(f => f.left.length && f !== want);
+  want = ok.length ? pick(ok) : foods.find(f => f.left.length) ?? null; wantT = 14;
+  $('ask').hidden = !want;
+  if (want) { $('ask').textContent = `Chat wants ${want.icon} ${want.name}!`; say(`eat the ${want.name} ${want.icon} pls`); }
+}
+function putBack(p, dish) { dish.add(p); p.visible = true; p.scale.setScalar(1); for (const [o, pos, q] of p.userData.home) { o.position.copy(pos); o.quaternion.copy(q); } }
+function start() {
+  for (const f of foods) { f.pieces.forEach(p => putBack(p, f.dish)); f.left = [...f.pieces]; }
+  on = true; phase = 'idle'; time = SHOW; fans = shown = combo = top = perfects = 0; chatT = 1; bite = want = null;
+  $('chat').replaceChildren(); $('over').hidden = true; say('first!!'); ask(); label();
+}
+function end(all) {
+  on = false; phase = 'idle'; $('ask').hidden = true; label();
+  const record = fans > best;
+  if (record) { best = fans; try { localStorage.mukbangBest = best; } catch {} }
+  $('title').textContent = all ? 'Table Clean!' : 'Show Over!';
+  $('text').textContent = `${fans.toLocaleString()} fans · ${fans > 9000 ? 'Mukbang Legend' : fans > 4000 ? 'Snack Star' : 'New Streamer'}\n${perfects} perfect chews · best combo ${top}\n${record ? 'New best!' : 'Best: ' + best.toLocaleString()}`;
+  $('go').textContent = 'Go live again'; $('over').hidden = false;
+  [523, 659, 784].forEach((f, i) => tone(f, f, .25, .15, i * .13));
+}
+function act() {
+  if (!on) return;
+  if (phase === 'idle') {
+    const f = foods[front()], p = f.left.pop();
+    if (!p) { pop('Empty! Spin it'); tone(200, 120, .2); return; }
+    scene.attach(p);
+    // a piece can sit off its own origin, so aim its middle at the mouth
+    const mid = new T.Box3().setFromObject(p).getCenter(new T.Vector3()).sub(p.position);
+    bite = { f, p, mid, from: p.position.clone(), t: 0, chews: 0, hits: 0, bar: 0, size: 1 };
+    if (f.name === 'Lunch Snack Kit') { p.children.forEach((c, i) => c.position.set(0, .2 + i * .045, 0)); bite.mid.set(0, .25, 0); bite.from.z += .2; }
+    phase = 'fly'; tone(300, 620, .2, .08); label();
+  } else if (phase === 'chew') {
+    const j = judge(bite.bar);
+    bite.hits += j; bite.chews++; bite.squash = 1; bite.size = 1 - bite.chews / CHEWS;
+    if (j === 2) { combo++; perfects++; top = Math.max(top, combo); pop(combo > 1 ? `PERFECT x${combo}` : 'PERFECT', '#6dffad'); } else if (j) pop('Good', '#ffd34d'); else { combo = 0; pop('Miss', '#ff9aa9'); }
+    noise(.16, 1800 + Math.random() * 1500, j === 2 ? .9 : .5); noise(.1, 700, .5);
+    if (bite.chews === CHEWS) swallow();
+  }
+}
+function swallow() {
+  const { f, p, hits } = bite, asked = f === want, n = bitePoints(hits, asked, combo);
+  p.visible = false; fans += n; phase = 'idle'; bite = null;
+  tone(260, 90, .18, .2, .08);
+  say(pick(YUM));
+  if (asked) { pop(`+${n} CHAT LOVES IT`, '#ffd34d'); tone(880, 1320, .2, .1, .15); ask(); }
+  if (!f.left.length) { fans += 200; say(`${f.name} all gone! +200`, '⭐'); if (f === want) ask(); }
+  label();
+  if (foods.every(f => !f.left.length)) { fans += 1000; end(true); }
+}
+const spin = d => { turn = (Math.round(turn / STEP) - d) * STEP; tone(420, 480, .05, .05); label(); };
+
+// ---------- input ----------
+$('go').onclick = () => { ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); start(); $('go').blur(); };
+$('mute').onclick = () => { loud = !loud; $('mute').textContent = loud ? '🔊' : '🔇'; $('mute').blur(); };
+for (const [id, fn] of [['act', act], ['left', () => spin(-1)], ['right', () => spin(1)]]) {
+  $(id).onpointerdown = e => { e.preventDefault(); fn(); };
+  $(id).onclick = e => { if (!e.detail && !e.pointerType) fn(); }; // screen readers send click only
+}
+addEventListener('keydown', e => {
+  if (!on || e.repeat) return;
+  const fn = { ' ': act, Enter: act, ArrowLeft: () => spin(-1), a: () => spin(-1), ArrowRight: () => spin(1), d: () => spin(1) }[e.key];
+  if (fn) { e.preventDefault(); fn(); }
+});
+let drag = null;
+const cv = renderer.domElement;
+cv.onpointerdown = e => { if (!on) return; drag = { x: e.clientX, turn, moved: false }; cv.setPointerCapture(e.pointerId); };
+cv.onpointermove = e => { if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 8) drag.moved = true; if (drag.moved) { turn = drag.turn + dx * .008; label(); } };
+cv.onpointerup = cv.onpointercancel = e => { if (!drag) return; const d = drag; drag = null; if (d.moved) { turn = Math.round(turn / STEP) * STEP; label(); } else if (e.type === 'pointerup') act(); };
+
+// ---------- loop ----------
+const clock = new T.Clock(), v = new T.Vector3(), UP = new T.Vector3(0, 1, 0), ease = (r, dt) => 1 - Math.exp(-r * dt);
+function frame() {
+  const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime;
+  if (on) {
+    time -= dt; wantT -= dt; chatT -= dt;
+    if (wantT <= 0) ask();
+    if (chatT <= 0) { say(pick(YUM)); chatT = 3 + Math.random() * 3; }
+    if (time <= 0) { if (bite) bite.p.visible = false; bite = null; end(false); }
+    const s = Math.max(0, Math.ceil(time)); $('time').textContent = `${s / 60 | 0}:${String(s % 60).padStart(2, '0')}`;
+    shown += (fans - shown) * ease(8, dt); $('views').textContent = Math.round(shown).toLocaleString() + ' fans';
+  } else turn -= dt * .25; // menu: slow show-off spin
+  rot += (turn - rot) * ease(11, dt); spinner.rotation.y = rot;
+  const fi = front();
+  foods.forEach((f, i) => { f.dish.rotation.y = -rot; const s = i === fi && on ? 1.4 : 1; f.dish.scale.setScalar(f.dish.scale.x + (s - f.dish.scale.x) * ease(10, dt)); });
+
+  let open = .25, puff = 1;
+  if (bite) {
+    bite.t += dt;
+    const k = phase === 'fly' ? Math.min(1, bite.t / .38) : 1;
+    bite.squash = Math.max(0, (bite.squash ?? 0) - dt * 5);
+    const want = phase === 'fly' ? 1.4 - k * .5 : .9 * bite.size;
+    bite.s = (bite.s ?? 1.4) + (want - (bite.s ?? 1.4)) * ease(14, dt);
+    bite.p.scale.setScalar(Math.max(.001, bite.s));
+    v.copy(MOUTH).addScaledVector(bite.mid, -bite.s / 1.4);
+    bite.p.position.lerpVectors(bite.from, v, k); bite.p.position.y += Math.sin(k * Math.PI) * 1.1;
+    open = phase === 'fly' ? .3 + k : .35 + bite.squash * .5; puff = phase === 'chew' ? 1.12 + bite.chews * .14 + bite.squash * .2 : 1;
+    if (phase === 'fly' && k === 1) { phase = 'chew'; bite.t = 0; noise(.2, 1200, .7); label(); }
+    if (phase === 'chew') { const w = bite.t * (.85 + Math.min(combo, 15) * .035) % 2; bite.bar = w > 1 ? 2 - w : w; $('mark').style.left = bite.bar * 100 + '%'; }
+  }
+  smile.visible = !bite; mouth.visible = !!bite;
+  mouth.scale.y += (open - mouth.scale.y) * ease(18, dt);
+  cheeks.forEach(c => c.scale.setScalar(c.scale.x + (puff - c.scale.x) * ease(16, dt)));
+  const blink = t % 3.4 < .12 || phase === 'chew' && bite?.squash > .3; eyes.forEach(e => e.scale.y = blink ? .12 : 1);
+  head.position.y = HEADY + Math.sin(t * 2) * .03 - (bite?.squash ?? 0) * .07; head.rotation.z = Math.sin(t * 1.3) * .04;
+  hands.forEach((h, i) => {
+    const s = i ? 1 : -1;
+    bite ? v.set(s * .62, HEADY - .75, 1.05) : v.set(s * 1.35, .3 + Math.sin(t * 2 + i) * .05, 1.15);
+    h.position.lerp(v, ease(11, dt));
+    const sh = new T.Vector3(s * .85, 1.25, .1), d = h.position.clone().sub(sh);
+    arms[i].position.copy(sh).addScaledVector(d, .5); arms[i].scale.y = d.length(); arms[i].quaternion.setFromUnitVectors(UP, d.normalize());
+  });
+  renderer.render(scene, cam);
+}
+for (const f of foods) f.left = [...f.pieces];
+label(); $('go').textContent = 'Go live'; renderer.setAnimationLoop(frame);
+</script>
+</body>
+</html>
